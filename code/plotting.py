@@ -345,12 +345,10 @@ def plot_confusion_matrix_table(
         loc="center"
     )
 
-    # Compact styling
     table.auto_set_font_size(False)
     table.set_fontsize(11)
     table.scale(1.0, 1.2)
 
-    # Header styling
     for (row, col), cell in table.get_celld().items():
         if row == 0 or col == -1:
             cell.set_text_props(weight="bold")
@@ -358,7 +356,7 @@ def plot_confusion_matrix_table(
 
     ax.set_title(
         title,
-        x=0.42,  # tweak this (0 = far left, 0.5 = center)
+        x=0.42,
         pad=-40,
         fontsize=12,
         fontweight="bold"
@@ -625,55 +623,8 @@ def plot_cumulative_lift(y_true, y_probs) -> Figure:
     return fig
 
 
-# def plot_cumulative_gains(y_true, y_probs) -> tuple[Figure, Any]:
-#
-#     df = pd.DataFrame({
-#         "actual": y_true,
-#         "proba": y_probs
-#     })
-#
-#     total_positives = df["actual"].sum()
-#
-#     df = df.sort_values(by="proba", ascending=False).reset_index(drop=True)
-#
-#     df["cumulative_positives"] = df["actual"].cumsum()
-#
-#     df["cumulative_gain"] = df["cumulative_positives"] / total_positives
-#
-#     df["population_percent"] = 100 * (np.arange(1, len(df) + 1) / len(df))
-#
-#     fig, ax = plt.subplots()
-#
-#     ax.plot(
-#         df["population_percent"],
-#         df["cumulative_gain"],
-#         color=colors["primary"],
-#         linewidth=3,
-#         label="Model Cumulative Gain"
-#     )
-#
-#     ax.plot(
-#         [0, 100],
-#         [0, 1],
-#         color=colors["secondary"],
-#         linestyle="--",
-#         linewidth=2,
-#         label="Random Baseline"
-#     )
-#
-#     ax.set_title("Cumulative Gains Chart", pad=20)
-#     ax.set_xlabel("Percentage of Customers Contacted")
-#     ax.set_ylabel("Percentage of Positives Captured")
-#     ax.set_xlim(0, 100)
-#     ax.set_ylim(0, 1.05)
-#     ax.grid(True, linestyle='--', alpha=0.5)
-#     ax.legend(loc="lower right")
-#
-#     plt.tight_layout()
-#     return fig, ax
-
 def plot_cumulative_gains(y_true, y_probs) -> tuple[Figure, Any]:
-    # 1. Process data using method chaining
+
     df = (
         pd.DataFrame({"actual": y_true, "proba": y_probs})
         .sort_values("proba", ascending=False)
@@ -687,7 +638,6 @@ def plot_cumulative_gains(y_true, y_probs) -> tuple[Figure, Any]:
 
     fig, ax = plt.subplots(figsize=(10, 6))
 
-    # 2. Plot the main curve
     ax.plot(
         df["population_percent"],
         df["cumulative_gain"],
@@ -697,7 +647,6 @@ def plot_cumulative_gains(y_true, y_probs) -> tuple[Figure, Any]:
         zorder=1
     )
 
-    # 3. Identify and plot deciles (Stopping at 90% per your request)
     decile_indices = [int(p * len(df) / 100) - 1 for p in range(10, 100, 10)]
     decile_df = df.iloc[[i for i in decile_indices if i >= 0]]
 
@@ -711,7 +660,6 @@ def plot_cumulative_gains(y_true, y_probs) -> tuple[Figure, Any]:
         zorder=4
     )
 
-    # 4. Add annotated labels (Left-aligned with White Halo)
     for _, row in decile_df.iterrows():
         ax.annotate(
             f"{row['cumulative_gain']:.2f}",
@@ -727,7 +675,6 @@ def plot_cumulative_gains(y_true, y_probs) -> tuple[Figure, Any]:
             path_effects=[path_effects.withStroke(linewidth=4, foreground='white')]
         )
 
-    # 5. Plot the Baseline and Finalize Styling
     ax.plot([0, 100], [0, 1], color=colors["secondary"], linestyle="--", linewidth=2, label="Random Baseline", zorder=0)
 
     ax.set(
