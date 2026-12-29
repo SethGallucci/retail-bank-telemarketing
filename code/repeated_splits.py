@@ -5,59 +5,26 @@ fill values, feature selection, and hyperparameter searches all use that split's
 Per-split results are written to results/repeated_splits.csv and a summary is printed.
 """
 
-from pathlib import Path
-
-import numpy as np
 import pandas as pd
 from sklearn.metrics import average_precision_score
-from sklearn.model_selection import train_test_split
 
-from feature_selection import (
-    calculate_phi_matrix,
-    calculate_predictor_response_mi,
-    drop_low_mi_predictors,
-    select_nonredundant_features,
-    transform_missingness,
+from data_split import split_train_test_index
+from evaluation import (
+    calculate_cumulative_gains,
+    calculate_percent_improvement,
+    predict_subscription_probs,
+    select_gains_at,
 )
+from feature_selection import select_features, transform_missingness
 from hyperparameter_search import build_lgbm_search, build_logreg_search
+from settings import NOTEBOOK_SEED, RESULTS_DIR, SILVER_PATH
 
-# The first seed is the one used in the notebooks, so the first row should match their results.
-SPLIT_SEEDS = [8675309, 1, 2, 3, 4, 5, 6, 7, 8, 9]
-
-PROJECT_DIR = Path(__file__).resolve().parents[1]
-SILVER_PATH = PROJECT_DIR / "data/silver/bank-additional-full.pkl"
-RESULTS_DIR = PROJECT_DIR / "results"
-
-
-def select_features(df: pd.DataFrame, train_index: pd.Index, seed: int) -> list[str]:
-    predictor_response_mi = calculate_predictor_response_mi(df, train_index, seed)
-    df = drop_low_mi_predictors(df, predictor_response_mi)
-    phi_mat = calculate_phi_matrix(df, train_index)
-    return select_nonredundant_features(df, phi_mat, predictor_response_mi)
-
-
-def cumulative_gain(y_true: pd.Series, y_probs: np.ndarray, population_percent: int) -> float:
-    """Percent of all subscribers found in the top `population_percent` percent of the ranked list."""
-    return (
-        pd.DataFrame({"actual": y_true, "proba": y_probs})
-        .sort_values("proba", ascending=False)
-        .head(int(population_percent * len(y_true) / 100))
-        ["actual"]
-        .sum()
-        / y_true.sum()
-        * 100
-    )
+# The notebooks' seed comes first, so the first row should match their results.
+SPLIT_SEEDS = [NOTEBOOK_SEED, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 
 
 def evaluate_split(silver: pd.DataFrame, seed: int) -> dict[str, int | float | str]:
-    train_index: pd.Index
-    test_index: pd.Index
-    train_index, test_index = train_test_split(
-        silver.index,
-        test_size=0.2,
-        random_state=seed,
-        stratify=silver["subscribed"],
-    )
+    train_index, test_index = split_train_test_index(silver, seed)
 
     df = transform_missingness(silver, train_index)
     selected_features = select_features(df, train_index, seed)
@@ -68,20 +35,27 @@ def evaluate_split(silver: pd.DataFrame, seed: int) -> dict[str, int | float | s
     logreg_search = build_logreg_search(feats_train, seed).fit(feats_train, subscribed_train)
     lgbm_search = build_lgbm_search(seed).fit(feats_train, subscribed_train)
 
-    logreg_predicted_probs = logreg_search.predict_proba(feats_test)[:, 1]
-    lgbm_predicted_probs = lgbm_search.predict_proba(feats_test)[:, 1]
+    logreg_predicted_probs = predict_subscription_probs(logreg_search, feats_test)
+    lgbm_predicted_probs = predict_subscription_probs(lgbm_search, feats_test)
 
     logreg_pr_auc = average_precision_score(subscribed_test, logreg_predicted_probs)
     lgbm_pr_auc = average_precision_score(subscribed_test, lgbm_predicted_probs)
+
+    top_10_percent_capture, top_20_percent_capture = (
+        calculate_cumulative_gains(subscribed_test, lgbm_predicted_probs)
+        .pipe(select_gains_at, [10, 20])
+        ["cumulative_gain"]
+        .mul(100)
+    )
 
     return {
         "split_seed": seed,
         "logreg_pr_auc": logreg_pr_auc,
         "lgbm_pr_auc": lgbm_pr_auc,
         "pr_auc_difference": lgbm_pr_auc - logreg_pr_auc,
-        "percent_improvement": 100 * (lgbm_pr_auc / logreg_pr_auc - 1),
-        "top_10_percent_capture": cumulative_gain(subscribed_test, lgbm_predicted_probs, 10),
-        "top_20_percent_capture": cumulative_gain(subscribed_test, lgbm_predicted_probs, 20),
+        "percent_improvement": calculate_percent_improvement(lgbm_pr_auc, logreg_pr_auc),
+        "top_10_percent_capture": top_10_percent_capture,
+        "top_20_percent_capture": top_20_percent_capture,
         "selected_features": ";".join(selected_features),
     }
 

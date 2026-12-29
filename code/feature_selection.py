@@ -5,6 +5,8 @@ import pandas as pd
 import phik # Monkey-patch onto pandas.
 from sklearn.feature_selection import mutual_info_classif, mutual_info_regression
 
+from settings import RESPONSE_COLUMNS
+
 
 def transform_missingness(dataframe: pd.DataFrame, train_index: pd.Index, columns: list|None=None) -> pd.DataFrame:
 
@@ -141,7 +143,7 @@ def calculate_predictor_response_mi(df: pd.DataFrame, train_index: pd.Index, see
         mutual_info(
             df.loc[train_index],
             df.columns.difference(df.filter(regex="^(subscribed|call_duration_seconds).*$").columns).tolist(),
-            ["subscribed", "call_duration_seconds"],
+            RESPONSE_COLUMNS,
             seed,
         )
         .sort_values("subscribed", ascending=False)
@@ -149,26 +151,35 @@ def calculate_predictor_response_mi(df: pd.DataFrame, train_index: pd.Index, see
     )
 
 
+def add_missing_flags(predictors: pd.Index, available_columns: pd.Index) -> list[str]:
+    """The predictors together with those of their *_is_missing flags that are available."""
+    return (
+        predictors
+        .union(predictors + "_is_missing")
+        .intersection(available_columns)
+        .tolist()
+    )
+
+
 def drop_low_mi_predictors(df: pd.DataFrame, predictor_response_mi: pd.DataFrame) -> pd.DataFrame:
     """Drop predictors with low mutual information, keeping the *_is_missing flags of those that remain."""
+    informative_predictors = (
+        predictor_response_mi
+        .loc[lambda d:
+            (
+                (d["subscribed_mi_strength"] >= "modest") |
+                (d["call_duration_seconds_mi_strength"] >= "modest")
+            ) | (
+                (d["subscribed_mi_strength"] >= "weak") &
+                (d["call_duration_seconds_mi_strength"] >= "weak")
+            )
+        ]
+        .index
+    )
+
     return df[[
-        *(
-            predictor_response_mi
-            .loc[lambda d:
-                (
-                    (d["subscribed_mi_strength"] >= "modest") |
-                    (d["call_duration_seconds_mi_strength"] >= "modest")
-                ) | (
-                    (d["subscribed_mi_strength"] >= "weak") &
-                    (d["call_duration_seconds_mi_strength"] >= "weak")
-                )
-            ]
-            .pipe(lambda d: d.index.union(d.index + "_is_missing"))
-            .intersection(predictor_response_mi.index)
-            .tolist()
-        ),
-        "subscribed",
-        "call_duration_seconds",
+        *add_missing_flags(informative_predictors, predictor_response_mi.index),
+        *RESPONSE_COLUMNS,
     ]]
 
 
@@ -177,7 +188,7 @@ def calculate_phi_matrix(df: pd.DataFrame, train_index: pd.Index) -> pd.DataFram
     return (
         df
         .loc[train_index]
-        .drop(columns=["subscribed", "call_duration_seconds"])
+        .drop(columns=RESPONSE_COLUMNS)
         .phik_matrix(interval_cols=df.select_dtypes(include=[np.number]).columns.difference(["subscribed"]))
     )
 
@@ -229,12 +240,17 @@ def select_nonredundant_features(
     predictor_response_mi: pd.DataFrame,
 ) -> list[str]:
     """Names of the predictors left by the phi-k filter, with their *_is_missing flags."""
-    return (
-        phi_filter(
-            phik_matrix=phi_mat,
-            mutual_info_series=predictor_response_mi["subscribed"],
-        )
-        .pipe(lambda d: d.index.union(d.index + "_is_missing"))
-        .intersection(df.columns)
-        .tolist()
-    )
+    nonredundant_predictors = phi_filter(
+        phik_matrix=phi_mat,
+        mutual_info_series=predictor_response_mi["subscribed"],
+    ).index
+
+    return add_missing_flags(nonredundant_predictors, df.columns)
+
+
+def select_features(df: pd.DataFrame, train_index: pd.Index, seed: int) -> list[str]:
+    """Apply the mutual information and phi-k filters in turn."""
+    predictor_response_mi = calculate_predictor_response_mi(df, train_index, seed)
+    df = drop_low_mi_predictors(df, predictor_response_mi)
+    phi_mat = calculate_phi_matrix(df, train_index)
+    return select_nonredundant_features(df, phi_mat, predictor_response_mi)

@@ -10,6 +10,12 @@ from sklearn.model_selection import GridSearchCV, RandomizedSearchCV
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
+SHARED_SEARCH_SETTINGS = dict(
+    scoring="average_precision",
+    cv=5,
+    n_jobs=-1,
+)
+
 
 def build_logreg_search(features: pd.DataFrame, seed: int) -> GridSearchCV:
     feats_categ = features.select_dtypes(include=["category"]).columns.tolist()
@@ -44,9 +50,7 @@ def build_logreg_search(features: pd.DataFrame, seed: int) -> GridSearchCV:
     return GridSearchCV(
         estimator=logreg_pipeline,
         param_grid={"model__C": np.logspace(-5, 1, 10)},
-        cv=5,
-        scoring="average_precision",
-        n_jobs=-1,
+        **SHARED_SEARCH_SETTINGS,
     )
 
 
@@ -76,9 +80,7 @@ def build_lgbm_search(seed: int) -> RandomizedSearchCV:
         estimator=lgbm_base,
         param_distributions=lgbm_hypar_dists,
         n_iter=50,
-        scoring="average_precision",
-        cv=5,
         random_state=seed,
-        n_jobs=-1,
         verbose=1,
+        **SHARED_SEARCH_SETTINGS,
     )

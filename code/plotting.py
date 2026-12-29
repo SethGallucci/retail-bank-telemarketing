@@ -3,13 +3,20 @@ from math import ceil
 from typing import Any
 from pathlib import Path
 import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
 import seaborn as sns
 import shap
 from matplotlib.figure import Figure
 from sklearn.inspection import PartialDependenceDisplay
 import matplotlib.patheffects as path_effects
+
+from evaluation import (
+    calculate_cumulative_gains,
+    calculate_cumulative_lift,
+    calculate_decile_lift,
+    select_gains_at,
+)
+from settings import PLOTS_DIR
 
 colors: dict[str, str] = dict(
     primary="#00CCCC",       # Topaz
@@ -19,6 +26,11 @@ colors: dict[str, str] = dict(
     text="#2c3e50",          # Dark Blue-Grey
     grid="#e0e0e0",          # Silver
 )
+
+outcome_colors: dict[bool, str] = {
+    False: colors["secondary"],
+    True: colors["primary"],
+}
 
 variable_name_map = {
     "age": "Customer Age",
@@ -68,10 +80,17 @@ def apply_plotting_theme():
     sns.set_style("white")
 
 
+def apply_open_frame_with_grid(ax) -> None:
+    """Remove the top and right borders and draw faint horizontal grid lines."""
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.grid(axis="y", linestyle="--", alpha=0.3)
+
+
 def save_figure(
     fig,
     name: str,
-    output_dir: str | Path = "../plots/",
+    output_dir: str | Path = PLOTS_DIR,
     dpi: int = 300,
     bbox_inches: str = "tight",
     format: str = "png",
@@ -118,16 +137,12 @@ def plot_target_distribution(
 
     fig, ax = plt.subplots()
 
-    color_map = {
-        False: colors["secondary"],
-        True: colors["primary"],
-    }
     for _, row in plot_df.iterrows():
         val = row["status"]
         cnt = row["count"]
         prop = row["proportion"]
 
-        bar_color = color_map.get(val, "gray")
+        bar_color = outcome_colors.get(val, "gray")
 
         bar = ax.bar(
             str(val),
@@ -152,9 +167,7 @@ def plot_target_distribution(
     ax.set_ylabel("Count", fontsize=12)
     ax.set_xlabel("Subscribed Status", fontsize=12)
 
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    ax.grid(axis='y', linestyle='--', alpha=0.3)
+    apply_open_frame_with_grid(ax)
 
     plt.tight_layout()
     return fig, ax
@@ -213,11 +226,6 @@ def plot_stacked_proportion_bar(
 
     fig, ax = plt.subplots()
 
-    color_map = {
-        False: colors["secondary"],
-        True: colors["primary"],
-    }
-
     bottom = None
 
     for status in [True, False]:
@@ -227,7 +235,7 @@ def plot_stacked_proportion_bar(
             pivot_df.index.astype(str),
             values,
             bottom=bottom,
-            color=color_map.get(status, "gray"),
+            color=outcome_colors.get(status, "gray"),
             alpha=0.85,
             linewidth=0.0,
             label=str(status),
@@ -259,9 +267,7 @@ def plot_stacked_proportion_bar(
     ax.set_ylabel("Proportion", fontsize=12)
     ax.set_xlabel(var_name_formatted, fontsize=12)
 
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    ax.grid(axis="y", linestyle="--", alpha=0.3)
+    apply_open_frame_with_grid(ax)
     ax.tick_params(axis="x", labelrotation=45)
     plt.setp(ax.get_xticklabels(), ha="right")
 
@@ -309,10 +315,7 @@ def plot_histogram(
     ax.set_xlabel(var_name_formatted, fontsize=12)
     ax.set_ylabel("Density", fontsize=12)
 
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-
-    ax.grid(axis='y', linestyle='--', alpha=0.3)
+    apply_open_frame_with_grid(ax)
 
     plt.tight_layout()
     return fig, ax
@@ -515,30 +518,8 @@ def plot_pdp_dashboard(
 
 def plot_decile_lift(y_true, y_probs) -> tuple[Figure, Any]:
 
-    df = pd.DataFrame({
-        "actual": y_true,
-        "probs": y_probs
-    })
-
-    baseline_rate = df["actual"].mean()
-
-    lift_df = (
-        df
-        .sort_values(by="probs", ascending=False)
-        .reset_index(drop=True)
-        .assign(decile=lambda d: d.index // (len(d) // 10) + 1)
-        .assign(decile=lambda d:
-            d
-            ['decile']
-            .clip(upper=10)
-        )
-        .groupby("decile")
-        ["actual"]
-        .mean()
-        .reset_index()
-        .rename(columns={"actual": "conversion_rate"})
-        .assign(lift=lambda d: d["conversion_rate"] / baseline_rate)
-    )
+    baseline_rate = y_true.mean()
+    lift_df = calculate_decile_lift(y_true, y_probs)
 
     fig, ax = plt.subplots()
 
@@ -574,37 +555,14 @@ def plot_decile_lift(y_true, y_probs) -> tuple[Figure, Any]:
 
 def plot_cumulative_lift(y_true, y_probs) -> Figure:
 
-    df = pd.DataFrame({
-        "actual": y_true,
-        "proba": y_probs
-    })
-
-    baseline_rate = df["actual"].mean()
-
-    df = (
-        df
-        .sort_values(
-            by="proba",
-            ascending=False
-        )
-        .reset_index(drop=True)
-        .assign(cumulative_conversion_rate=lambda d: (
-            d["actual"].cumsum() / np.arange(1, len(d) + 1))
-        )
-        .assign(cumulative_lift=lambda d: (
-            d["cumulative_conversion_rate"] / baseline_rate)
-        )
-        .assign(k_percent=lambda d: (
-            100 * np.arange(1, len(d) + 1) / len(d))
-        )
-    )
+    df = calculate_cumulative_lift(y_true, y_probs)
 
     fig, ax = plt.subplots()
 
     ax.axhline(1.0, color=colors["secondary"], linestyle="--", linewidth=2, label="Baseline (Random)")
 
     ax.plot(
-        df["k_percent"],
+        df["population_percent"],
         df["cumulative_lift"],
         color=colors["primary"],
         linewidth=3,
@@ -625,16 +583,7 @@ def plot_cumulative_lift(y_true, y_probs) -> Figure:
 
 def plot_cumulative_gains(y_true, y_probs) -> tuple[Figure, Any]:
 
-    df = (
-        pd.DataFrame({"actual": y_true, "proba": y_probs})
-        .sort_values("proba", ascending=False)
-        .reset_index(drop=True)
-        .assign(
-            cumulative_positives=lambda x: x["actual"].cumsum(),
-            cumulative_gain=lambda x: x["cumulative_positives"] / x["actual"].sum(),
-            population_percent=lambda x: 100 * (np.arange(1, len(x) + 1) / len(x))
-        )
-    )
+    df = calculate_cumulative_gains(y_true, y_probs)
 
     fig, ax = plt.subplots(figsize=(10, 6))
 
@@ -647,8 +596,7 @@ def plot_cumulative_gains(y_true, y_probs) -> tuple[Figure, Any]:
         zorder=1
     )
 
-    decile_indices = [int(p * len(df) / 100) - 1 for p in range(10, 100, 10)]
-    decile_df = df.iloc[[i for i in decile_indices if i >= 0]]
+    decile_df = select_gains_at(df, range(10, 100, 10))
 
     ax.scatter(
         decile_df["population_percent"],
