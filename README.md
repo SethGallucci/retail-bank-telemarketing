@@ -37,10 +37,12 @@ One split is one sample, so `repeated_splits.py` repeats the whole procedure, fe
 |---|---|---|---|
 | Logistic regression test PR-AUC | 0.396 | 0.347 | 0.451 |
 | LightGBM test PR-AUC | 0.464 | 0.440 | 0.485 |
+| Subscribers in the top 10 percent of the logistic regression ranking | 39.0% | 34.2% | 43.9% |
 | Subscribers in the top 10 percent of the LightGBM ranking | 45.0% | 42.7% | 46.8% |
+| Subscribers in the top 20 percent of the logistic regression ranking | 55.4% | 46.9% | 62.3% |
 | Subscribers in the top 20 percent of the LightGBM ranking | 63.9% | 61.0% | 66.7% |
 
-LightGBM scored above the baseline in all 10 splits. Calling the 20 percent of clients the model ranks highest reaches about 64 percent of the clients who would subscribe.
+LightGBM scored above the baseline in all 10 splits, on PR-AUC and on both of these shares. Calling the 20 percent of clients LightGBM ranks highest reaches about 64 percent of the clients who would subscribe, against about 55 percent with the baseline's ranking. Calling 20 percent of clients at random would reach 20 percent.
 
 ![Cumulative gains of the LightGBM model on the test set](plots/cumulative_gains_lgbm.png)
 

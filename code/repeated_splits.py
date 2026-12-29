@@ -23,6 +23,17 @@ from settings import NOTEBOOK_SEED, RESULTS_DIR, SILVER_PATH
 SPLIT_SEEDS = [NOTEBOOK_SEED, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 
 
+def calculate_top_percent_captures(subscribed, predicted_probs) -> tuple[float, float]:
+    """Percentage of all subscribers found in the top 10 and the top 20 percent of the ranked customers."""
+    top_10_percent_capture, top_20_percent_capture = (
+        calculate_cumulative_gains(subscribed, predicted_probs)
+        .pipe(select_gains_at, [10, 20])
+        ["cumulative_gain"]
+        .mul(100)
+    )
+    return top_10_percent_capture, top_20_percent_capture
+
+
 def evaluate_split(silver: pd.DataFrame, seed: int) -> dict[str, int | float | str]:
     train_index, test_index = split_train_test_index(silver, seed)
 
@@ -41,11 +52,11 @@ def evaluate_split(silver: pd.DataFrame, seed: int) -> dict[str, int | float | s
     logreg_pr_auc = average_precision_score(subscribed_test, logreg_predicted_probs)
     lgbm_pr_auc = average_precision_score(subscribed_test, lgbm_predicted_probs)
 
-    top_10_percent_capture, top_20_percent_capture = (
-        calculate_cumulative_gains(subscribed_test, lgbm_predicted_probs)
-        .pipe(select_gains_at, [10, 20])
-        ["cumulative_gain"]
-        .mul(100)
+    logreg_top_10_percent_capture, logreg_top_20_percent_capture = calculate_top_percent_captures(
+        subscribed_test, logreg_predicted_probs
+    )
+    lgbm_top_10_percent_capture, lgbm_top_20_percent_capture = calculate_top_percent_captures(
+        subscribed_test, lgbm_predicted_probs
     )
 
     return {
@@ -54,8 +65,10 @@ def evaluate_split(silver: pd.DataFrame, seed: int) -> dict[str, int | float | s
         "lgbm_pr_auc": lgbm_pr_auc,
         "pr_auc_difference": lgbm_pr_auc - logreg_pr_auc,
         "percent_improvement": calculate_percent_improvement(lgbm_pr_auc, logreg_pr_auc),
-        "top_10_percent_capture": top_10_percent_capture,
-        "top_20_percent_capture": top_20_percent_capture,
+        "logreg_top_10_percent_capture": logreg_top_10_percent_capture,
+        "lgbm_top_10_percent_capture": lgbm_top_10_percent_capture,
+        "logreg_top_20_percent_capture": logreg_top_20_percent_capture,
+        "lgbm_top_20_percent_capture": lgbm_top_20_percent_capture,
         "selected_features": ";".join(selected_features),
     }
 
