@@ -44,7 +44,7 @@ One split is one sample, so `repeated_splits.py` repeats the whole procedure, fe
 
 LightGBM scored above the baseline in all 10 splits, on PR-AUC and on both of these shares. Calling the 20 percent of clients LightGBM ranks highest reaches about 64 percent of the clients who would subscribe, against about 55 percent with the baseline's ranking. Calling 20 percent of clients at random would reach 20 percent.
 
-![Cumulative gains of the LightGBM model on the test set](plots/cumulative_gains_lgbm.png)
+![Cumulative gains of both models on the test set, in the notebooks' run](plots/cumulative_gains_lgbm.png)
 
 In the notebooks' run, the features LightGBM used most were the 3-month Euribor rate, the client's age, the number of contacts in this campaign, and the job type. The SHAP summary shows how each feature moves the predictions. `modeling.ipynb` also has the partial dependence plots and the lift charts, and all the figures are in `plots/`.
 

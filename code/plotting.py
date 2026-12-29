@@ -597,19 +597,37 @@ def plot_cumulative_lift(y_true, y_probs) -> Figure:
     return fig
 
 
-def plot_cumulative_gains(y_true, y_probs) -> tuple[Figure, Any]:
+def plot_cumulative_gains(
+    y_true,
+    y_probs,
+    model_name: str = "Model",
+    baseline_probs=None,
+    baseline_name: str = "Baseline Model",
+) -> tuple[Figure, Any]:
+    """Cumulative gains of a model, with a second model's curve for comparison when baseline_probs is given."""
 
     df = calculate_cumulative_gains(y_true, y_probs)
 
     fig, ax = plt.subplots(figsize=(10, 6))
+
+    if baseline_probs is not None:
+        baseline_df = calculate_cumulative_gains(y_true, baseline_probs)
+        ax.plot(
+            baseline_df["population_percent"],
+            baseline_df["cumulative_gain"] * 100,
+            color=colors["accent"],
+            linewidth=2.5,
+            label=baseline_name,
+            zorder=1
+        )
 
     ax.plot(
         df["population_percent"],
         df["cumulative_gain"] * 100,
         color=colors["primary"],
         linewidth=3,
-        label="Model Cumulative Gain",
-        zorder=1
+        label=model_name,
+        zorder=2
     )
 
     decile_df = select_gains_at(df, range(10, 100, 10))
@@ -628,10 +646,10 @@ def plot_cumulative_gains(y_true, y_probs) -> tuple[Figure, Any]:
         ax.annotate(
             f"{row['cumulative_gain']:.0%}",
             xy=(row["population_percent"], row["cumulative_gain"] * 100),
-            xytext=(0, -8),
+            xytext=(-6, 6),
             textcoords="offset points",
-            ha='center',
-            va='top',
+            ha='right',
+            va='bottom',
             fontsize=12,
             fontweight='bold',
             color=colors["primary"],
@@ -639,7 +657,7 @@ def plot_cumulative_gains(y_true, y_probs) -> tuple[Figure, Any]:
             path_effects=[path_effects.withStroke(linewidth=4, foreground='white')]
         )
 
-    ax.plot([0, 100], [0, 100], color=colors["secondary"], linestyle="--", linewidth=2, label="Random Baseline", zorder=0)
+    ax.plot([0, 100], [0, 100], color=colors["secondary"], linestyle="--", linewidth=2, label="Random Selection", zorder=0)
 
     ax.set(
         title="Cumulative Gains Chart",
