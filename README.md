@@ -68,4 +68,4 @@ To reproduce the findings, run the notebooks in the following order:
 Because this is a business-facing project, simple metrics aren't enough. The project uses tools from `plotting.py` to bridge the gap between machine learning and business value:
 
 - **Cumulative Gains:** Allows stakeholders to see what percentage of successful subscriptions they can capture by contacting a specific top-percentile of the customer base.
-- **SHAP values:** Explains *why* the model made a specific prediction, uncovering the most important drivers of customer conversion (such as recent economic indicators or contact duration).
+- **SHAP values:** Explains *why* the model made a specific prediction, uncovering the most important drivers of customer conversion (the strongest are macroeconomic: the employment rate and the 3-month Euribor, followed by contact method and prior campaign history).
